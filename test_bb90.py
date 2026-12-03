@@ -118,6 +118,8 @@ if __name__ == "__main__":
     check("post links point at the post", f"{BASE}/t/904/14" in out)
     since = (NOW - timedelta(days=7)).date().isoformat()
     check("search limited to the period", any(f"after:{since}" in c["q"]["q"][0] for c in calls if c["path"] == "/search.json"))
+    check("host search uses the plain name, not @name", not any(c["q"]["q"][0].startswith("@") for c in calls if c["path"] == "/search.json")
+          and any(c["q"]["q"][0].startswith("BigBoutros ") for c in calls if c["path"] == "/search.json"))
 
     code, out, err = run(["numbers", "--weeks", "4"])
     pages = [c["q"]["page"][0] for c in calls]

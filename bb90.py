@@ -130,7 +130,9 @@ def build_digest(forum, period, hosts, limit):
 
     questions, q_titles, seen = [], {}, set()
     for host in hosts:
-        posts, titles = search(forum, f"@{host} after:{since} order:latest")
+        # Plain name, not "@name": in forum search "@name" means posts BY that user.
+        # The plain name matches both @mentions of the host and quote-replies to them.
+        posts, titles = search(forum, f"{host} after:{since} order:latest")
         q_titles.update(titles)
         for p in posts:
             if p["id"] in seen or p["username"].lower() in host_set:
