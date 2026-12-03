@@ -222,7 +222,7 @@ def mailbag_replies(forum, host_set):
 
 # ---------- best of the board ----------
 
-def build_best_of(forum, period, hosts, limit, mention):
+def build_best_of(forum, period, hosts, limit, mention, excerpts=False):
     days = PERIODS[period]
     end = now_utc()
     since = (end - timedelta(days=days)).date()
@@ -268,7 +268,10 @@ def build_best_of(forum, period, hosts, limit, mention):
         for p in posts[:limit]:
             title = md_title(titles.get(p["topic_id"], "thread"))
             link = f"{base}/t/{p['topic_id']}/{p['post_number']}"
-            out.append(f"- {name(p['username'])} in [{title}]({link}), {p['like_count']} likes: {clean(p.get('blurb'), 160)}")
+            line = f"- {name(p['username'])} in [{title}]({link}): {p['like_count']} likes"
+            if excerpts:
+                line += f". {clean(p.get('blurb'), 160)}"
+            out.append(line)
 
     title = f"Best of the board: week ending {day_label(end.date())}, {end.year}"
     return title, "\n".join(out)
@@ -393,7 +396,7 @@ def deliver(forum, args, title, body):
 
 def cmd_best_of(forum, args):
     hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
-    title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention)
+    title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention, args.excerpts)
     if not title:
         print("No member threads or liked member posts in this period. Nothing to post.")
         return
@@ -474,6 +477,7 @@ def main(argv=None):
     p.add_argument("--hosts", default=DEFAULT_HOSTS, help="usernames left out")
     p.add_argument("--limit", type=int, default=5, help="rows per section")
     p.add_argument("--mention", action="store_true", help="@mention the credited members (this notifies them)")
+    p.add_argument("--excerpts", action="store_true", help="quote the start of each liked post")
     p.add_argument("--category", type=int, default=CLUB90_CATEGORY)
     p.add_argument("--post", action="store_true", help="really post; without this it only previews")
     p.set_defaults(func=cmd_best_of)

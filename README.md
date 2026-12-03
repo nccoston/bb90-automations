@@ -7,7 +7,7 @@ One Python file, no installs. It talks to the Club90 forum through its API and r
 | Workflow | When | What it does |
 |---|---|---|
 | Weekly board report | Tuesdays 15:17 UTC, or the Run workflow button | Sign-ups by week, top threads, most-liked member posts, questions aimed at the hosts. The scheduled run posts into the Staff category. A manual run previews by default and posts nothing. |
-| Best of the board | Sundays 17:23 UTC, or the Run workflow button | Public Club90 post crediting the week's top member-started threads and most-liked member posts. Hosts are left out. Names are bold, not @mentions, so nobody is notified. |
+| Best of the board | Run workflow button only, for now | Public Club90 post crediting the week's top member-started threads and most-liked member posts. Hosts are left out. Names are bold, not @mentions, so nobody is notified, and no post text is quoted. The Sunday schedule is written into the workflow file but switched off. |
 | Mailbag thread | Mondays 15:23 UTC, or the Run workflow button | Opens "Michigan Weekly mailbag: week of ..." in Club90 and closes last week's. The post text is `posts/mailbag.md`; edit that file to change the wording. The weekly report lists the questions asked in it. |
 | Show thread | Run workflow button only | Creates a thread in Club90 with an optional stream link, poll, tags and timed pin. Tick "Preview only" to see it without posting. |
 

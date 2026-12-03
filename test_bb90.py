@@ -166,6 +166,9 @@ if __name__ == "__main__":
     check("best-of leaves out threads the hosts started", "Info flying in fast](" not in out.split("### Most-liked posts")[0] and "latest" not in out.split("### Most-liked posts")[0])
     check("best-of lists liked member posts only", "**Brandon_Justice** in [Hello Friends](" in out and "25 likes" in out and "host post" not in out)
     check("best-of pings nobody by default", "@Brandon_Justice" not in out and "@trevormccue" not in out)
+    check("best-of quotes no post text by default", "Shoutout" not in out and "(%s/t/790/3): 25 likes\n" % BASE in out + "\n")
+    code, out, err = run(["best-of", "--excerpts"])
+    check("best-of --excerpts adds the quote, with mentions defused", "25 likes. Shoutout @\u200btrevormccue" in out)
 
     code, out, err = run(["best-of", "--mention"])
     check("best-of --mention uses real mentions for credited members only", "by @Brandon_Justice" in out and "@trevormccue" not in out)
