@@ -422,6 +422,12 @@ def deliver(forum, args, title, body):
 def cmd_best_of(forum, args):
     hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
     exclude = [t.strip() for t in (args.exclude or "").split(",") if t.strip()]
+    if args.exclude_file and os.path.exists(args.exclude_file):
+        with open(args.exclude_file, encoding="utf-8") as fh:
+            for line in fh:
+                word = line.strip()
+                if word and not word.startswith("#") and word.lower() not in [e.lower() for e in exclude]:
+                    exclude.append(word)
     title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention, args.excerpts, exclude)
     if not title:
         print("No member threads or liked member posts in this period. Nothing to post.")
@@ -505,6 +511,7 @@ def main(argv=None):
     p.add_argument("--mention", action="store_true", help="@mention the credited members (this notifies them)")
     p.add_argument("--excerpts", action="store_true", help="quote the start of each liked post")
     p.add_argument("--exclude", help="comma separated words; threads titled with them and posts mentioning them are left out")
+    p.add_argument("--exclude-file", default="posts/best-of-exclude.txt", help="standing list of such words, one per line")
     p.add_argument("--category", type=int, default=CLUB90_CATEGORY)
     p.add_argument("--post", action="store_true", help="really post; without this it only previews")
     p.set_defaults(func=cmd_best_of)

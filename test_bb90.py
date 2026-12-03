@@ -184,8 +184,11 @@ if __name__ == "__main__":
     check("best-of --excerpts adds the quote, with mentions defused", "25 likes. Shoutout @\u200btrevormccue" in out)
 
     code, out, err = run(["best-of", "--limit", "9"])
+    check("the standing list in posts/best-of-exclude.txt applies with no flag", "Banned by Balas" not in out and "mgobluedude" not in out
+          and "Tanner_Wooten" not in out and "MaizeGV" not in out and "CleanPoster" in out)
+    code, out, err = run(["best-of", "--limit", "9", "--exclude-file", ""])
     check("without --exclude everything is listed", all(x in out for x in ["Banned by Balas](", "mgobluedude", "Tanner_Wooten", "MaizeGV", "CleanPoster"]))
-    code, out, err = run(["best-of", "--limit", "9", "--exclude", "Balas"])
+    code, out, err = run(["best-of", "--limit", "9", "--exclude", "Balas", "--exclude-file", ""])
     check("--exclude drops threads titled with the word", "Banned by Balas" not in out)
     check("--exclude drops posts whose full text mentions it, even past page one of the search", "mgobluedude" not in out
           and [c["q"]["page"][0] for c in calls if c["q"].get("q", [""])[0].startswith("balas after:")] == ["1", "2"])
