@@ -1,0 +1,60 @@
+name: Show thread
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Thread title
+        required: true
+        type: string
+      youtube:
+        description: Stream link (optional)
+        type: string
+      when:
+        description: When, e.g. tonight at 9 ET (optional)
+        type: string
+      poll:
+        description: Poll, written as Question|Option A|Option B (optional)
+        type: string
+      tags:
+        description: Tags, comma separated (optional)
+        type: string
+      pin_hours:
+        description: Pin for this many hours (optional)
+        type: string
+      preview:
+        description: Preview only, post nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BB90_API_KEY: ${{ secrets.BB90_API_KEY }}
+      BB90_API_USER: BigBoutros
+      TITLE: ${{ inputs.title }}
+      YOUTUBE: ${{ inputs.youtube }}
+      WHEN: ${{ inputs.when }}
+      POLL: ${{ inputs.poll }}
+      TAGS: ${{ inputs.tags }}
+      PIN_HOURS: ${{ inputs.pin_hours }}
+      PREVIEW: ${{ inputs.preview }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create the thread
+        run: |
+          set -o pipefail
+          DRY=""
+          if [ "$PREVIEW" = "true" ]; then DRY="--dry-run"; fi
+          python3 bb90.py show-thread --title "$TITLE" \
+            ${YOUTUBE:+--youtube "$YOUTUBE"} \
+            ${WHEN:+--when "$WHEN"} \
+            ${POLL:+--poll "$POLL"} \
+            ${TAGS:+--tags "$TAGS"} \
+            ${PIN_HOURS:+--pin-hours "$PIN_HOURS"} \
+            $DRY | tee -a "$GITHUB_STEP_SUMMARY"

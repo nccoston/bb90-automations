@@ -1,0 +1,39 @@
+name: Weekly board report
+
+on:
+  schedule:
+    # Tuesdays 15:17 UTC (7:17am Pacific in winter, 8:17am in summer)
+    - cron: '17 15 * * 2'
+  workflow_dispatch:
+    inputs:
+      destination:
+        description: Where the report goes
+        type: choice
+        options:
+          - Preview only (nothing posted)
+          - Post to Staff category
+        default: Preview only (nothing posted)
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BB90_API_KEY: ${{ secrets.BB90_API_KEY }}
+      BB90_API_USER: BigBoutros
+      EVENT: ${{ github.event_name }}
+      DESTINATION: ${{ inputs.destination }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the report
+        run: |
+          set -o pipefail
+          if [ "$EVENT" = "schedule" ] || [ "$DESTINATION" = "Post to Staff category" ]; then
+            # 16 is the Staff category
+            python3 bb90.py digest --numbers --to-category 16
+          else
+            python3 bb90.py digest --numbers | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
