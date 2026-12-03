@@ -14,6 +14,9 @@ on:
           - Preview only (nothing posted)
           - Post to the board
         default: Preview only (nothing posted)
+      exclude:
+        description: Leave out anything mentioning these words, comma separated (optional)
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +30,7 @@ jobs:
       BB90_API_USER: BigBoutros
       EVENT: ${{ github.event_name }}
       DESTINATION: ${{ inputs.destination }}
+      EXCLUDE: ${{ inputs.exclude }}
     steps:
       - uses: actions/checkout@v5
       - name: Best of the board
@@ -34,4 +38,4 @@ jobs:
           set -o pipefail
           POST=""
           if [ "$EVENT" = "schedule" ] || [ "$DESTINATION" = "Post to the board" ]; then POST="--post"; fi
-          python3 bb90.py best-of $POST | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 bb90.py best-of ${EXCLUDE:+--exclude "$EXCLUDE"} $POST | tee -a "$GITHUB_STEP_SUMMARY"

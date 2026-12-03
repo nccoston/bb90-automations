@@ -39,6 +39,8 @@ TOP = {"users": [{"id": 2, "username": "BigBoutros"}, {"id": 1, "username": "tre
      "posters": [{"description": "Original Poster, Most Recent Poster", "user_id": 1}]},
     {"id": 790, "title": "Hello Friends", "posts_count": 16, "like_count": 68, "views": 172,
      "posters": [{"description": FREQ, "user_id": 2}, {"description": OP, "user_id": 40}]},
+    {"id": 810, "title": "Banned by Balas", "posts_count": 52, "like_count": 90, "views": 487,
+     "posters": [{"description": OP, "user_id": 40}]},
 ]}}
 EMPTY_TOP = {"users": [], "topic_list": {"topics": []}}
 state = {"top": TOP, "likes": True, "mailbags": []}
@@ -60,7 +62,13 @@ LIKES = {"posts": [
     {"id": 1, "username": "BigBoutros", "like_count": 43, "topic_id": 770, "post_number": 1, "blurb": "host post", "created_at": iso(2)},
     {"id": 2, "username": "Brandon_Justice", "like_count": 25, "topic_id": 790, "post_number": 3,
      "blurb": "Shoutout @trevormccue for\n making me official", "created_at": iso(1)},
-], "topics": [{"id": 770, "title": "Info flying in fast"}, {"id": 790, "title": "Hello Friends"}]}
+    {"id": 3, "username": "mgobluedude", "like_count": 16, "topic_id": 905, "post_number": 9,
+     "blurb": "Supposedly he said there is a 1 percent chance", "created_at": iso(1)},
+    {"id": 4, "username": "Tanner_Wooten", "like_count": 14, "topic_id": 810, "post_number": 2, "blurb": "Nothing to see", "created_at": iso(1)},
+    {"id": 5, "username": "MaizeGV", "like_count": 12, "topic_id": 790, "post_number": 5, "blurb": "balas again lol", "created_at": iso(1)},
+    {"id": 6, "username": "CleanPoster", "like_count": 9, "topic_id": 790, "post_number": 6, "blurb": "Great week", "created_at": iso(1)},
+], "topics": [{"id": 770, "title": "Info flying in fast"}, {"id": 790, "title": "Hello Friends"},
+              {"id": 905, "title": "Team meeting at 2pm"}, {"id": 810, "title": "Banned by Balas"}]}
 
 MENTIONS = {"posts": [
     {"id": 10, "username": "mgobluedude", "topic_id": 904, "post_number": 14, "blurb": "@BigBoutros is Chesney real?", "created_at": iso(1)},
@@ -100,6 +108,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, BAG_POSTS)
             if "order:likes" in query:
                 return self.reply(200, LIKES if state["likes"] else {})
+            if query.startswith("balas after:"):
+                page = q.get("page", ["1"])[0]
+                hit = {"1": 99, "2": 3}.get(page)
+                return self.reply(200, {"posts": [{"id": hit}] if hit else [],
+                                        "grouped_search_result": {"more_full_page_results": page == "1"}})
             return self.reply(200, MENTIONS if query.startswith("BigBoutros ") else {})
         if url.path == "/admin/users/list/active.json":
             page = int(q.get("page", ["1"])[0])
@@ -169,6 +182,16 @@ if __name__ == "__main__":
     check("best-of quotes no post text by default", "Shoutout" not in out and "(%s/t/790/3): 25 likes\n" % BASE in out + "\n")
     code, out, err = run(["best-of", "--excerpts"])
     check("best-of --excerpts adds the quote, with mentions defused", "25 likes. Shoutout @\u200btrevormccue" in out)
+
+    code, out, err = run(["best-of", "--limit", "9"])
+    check("without --exclude everything is listed", all(x in out for x in ["Banned by Balas](", "mgobluedude", "Tanner_Wooten", "MaizeGV", "CleanPoster"]))
+    code, out, err = run(["best-of", "--limit", "9", "--exclude", "Balas"])
+    check("--exclude drops threads titled with the word", "Banned by Balas" not in out)
+    check("--exclude drops posts whose full text mentions it, even past page one of the search", "mgobluedude" not in out
+          and [c["q"]["page"][0] for c in calls if c["q"].get("q", [""])[0].startswith("balas after:")] == ["1", "2"])
+    check("--exclude drops posts inside a thread titled with the word", "Tanner_Wooten" not in out)
+    check("--exclude drops posts whose excerpt has the word", "MaizeGV" not in out)
+    check("--exclude keeps everything else", "Brandon_Justice" in out and "CleanPoster" in out and "Hello Friends](" in out)
 
     code, out, err = run(["best-of", "--mention"])
     check("best-of --mention uses real mentions for credited members only", "by @Brandon_Justice" in out and "@trevormccue" not in out)

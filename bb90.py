@@ -222,12 +222,32 @@ def mailbag_replies(forum, host_set):
 
 # ---------- best of the board ----------
 
-def build_best_of(forum, period, hosts, limit, mention, excerpts=False):
+def posts_mentioning(forum, terms, since):
+    """Ids of every post in the period whose text mentions any of the terms."""
+    ids = set()
+    for term in terms:
+        for page in range(1, 11):
+            res = forum.get("/search.json", {"q": f"{term} after:{since}", "page": page})
+            posts = res.get("posts") or []
+            ids.update(p["id"] for p in posts)
+            more = (res.get("grouped_search_result") or {}).get("more_full_page_results")
+            if not posts or not more:
+                break
+    return ids
+
+
+def build_best_of(forum, period, hosts, limit, mention, excerpts=False, exclude=()):
     days = PERIODS[period]
     end = now_utc()
     since = (end - timedelta(days=days)).date()
     host_set = {h.lower() for h in hosts}
     base = forum.base
+
+    terms = [t.lower() for t in exclude]
+    blocked_ids = posts_mentioning(forum, terms, since) if terms else set()
+
+    def blocked(text):
+        return any(t in (text or "").lower() for t in terms)
 
     def name(username):
         return f"@{username}" if mention else f"**{username}**"
@@ -244,11 +264,16 @@ def build_best_of(forum, period, hosts, limit, mention, excerpts=False):
     threads = []
     for t in (top.get("topic_list") or {}).get("topics") or []:
         who = starter(t)
-        if who and who.lower() not in host_set:
+        if who and who.lower() not in host_set and not blocked(t.get("title")):
             threads.append((t, who))
 
     liked, titles = search(forum, f"after:{since} order:likes")
-    posts = [p for p in liked if p["username"].lower() not in host_set and p.get("like_count", 0) > 0]
+    posts = [
+        p for p in liked
+        if p["username"].lower() not in host_set and p.get("like_count", 0) > 0
+        and p["id"] not in blocked_ids
+        and not blocked(p.get("blurb")) and not blocked(titles.get(p["topic_id"]))
+    ]
 
     if not threads and not posts:
         return None, None
@@ -396,7 +421,8 @@ def deliver(forum, args, title, body):
 
 def cmd_best_of(forum, args):
     hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
-    title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention, args.excerpts)
+    exclude = [t.strip() for t in (args.exclude or "").split(",") if t.strip()]
+    title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention, args.excerpts, exclude)
     if not title:
         print("No member threads or liked member posts in this period. Nothing to post.")
         return
@@ -478,6 +504,7 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=5, help="rows per section")
     p.add_argument("--mention", action="store_true", help="@mention the credited members (this notifies them)")
     p.add_argument("--excerpts", action="store_true", help="quote the start of each liked post")
+    p.add_argument("--exclude", help="comma separated words; threads titled with them and posts mentioning them are left out")
     p.add_argument("--category", type=int, default=CLUB90_CATEGORY)
     p.add_argument("--post", action="store_true", help="really post; without this it only previews")
     p.set_defaults(func=cmd_best_of)
