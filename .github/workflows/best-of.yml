@@ -1,10 +1,9 @@
 name: Best of the board
 
 on:
-  # No schedule yet: this one runs only from the Run workflow button.
-  # To post it automatically every Sunday morning Pacific, uncomment the next two lines.
-  # schedule:
-  #   - cron: '23 17 * * 0'
+  schedule:
+    # Sundays 17:23 UTC (9:23am Pacific in winter, 10:23am in summer)
+    - cron: '23 17 * * 0'
   workflow_dispatch:
     inputs:
       destination:
