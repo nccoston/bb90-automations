@@ -1,0 +1,36 @@
+name: Best of the board
+
+on:
+  schedule:
+    # Sundays 17:23 UTC (9:23am Pacific in winter, 10:23am in summer)
+    - cron: '23 17 * * 0'
+  workflow_dispatch:
+    inputs:
+      destination:
+        description: What this run does
+        type: choice
+        options:
+          - Preview only (nothing posted)
+          - Post to the board
+        default: Preview only (nothing posted)
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BB90_API_KEY: ${{ secrets.BB90_API_KEY }}
+      BB90_API_USER: BigBoutros
+      EVENT: ${{ github.event_name }}
+      DESTINATION: ${{ inputs.destination }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Best of the board
+        run: |
+          set -o pipefail
+          POST=""
+          if [ "$EVENT" = "schedule" ] || [ "$DESTINATION" = "Post to the board" ]; then POST="--post"; fi
+          python3 bb90.py best-of $POST | tee -a "$GITHUB_STEP_SUMMARY"

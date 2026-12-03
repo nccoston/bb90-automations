@@ -30,10 +30,31 @@ USERS = [{"id": -1, "username": "system", "created_at": iso(100), "last_seen_at"
 USERS += [{"id": i, "username": f"user{i}", "created_at": iso(i % 40),
            "last_seen_at": iso(i % 50) if i % 10 else None, "staged": False} for i in range(1, 231)]
 
-TOP = {"topic_list": {"topics": [
-    {"id": 770, "title": "Info flying in fast", "posts_count": 347, "like_count": 1043, "views": 940},
-    {"id": 800, "title": "The [very] latest | Sunday", "posts_count": 215, "like_count": 516, "views": 898},
+OP, FREQ = "Original Poster", "Frequent Poster"
+TOP = {"users": [{"id": 2, "username": "BigBoutros"}, {"id": 1, "username": "trevormccue"}, {"id": 40, "username": "Brandon_Justice"}],
+       "topic_list": {"topics": [
+    {"id": 770, "title": "Info flying in fast", "posts_count": 347, "like_count": 1043, "views": 940,
+     "posters": [{"description": OP, "user_id": 2}, {"description": FREQ, "user_id": 40}]},
+    {"id": 800, "title": "The [very] latest | Sunday", "posts_count": 215, "like_count": 516, "views": 898,
+     "posters": [{"description": "Original Poster, Most Recent Poster", "user_id": 1}]},
+    {"id": 790, "title": "Hello Friends", "posts_count": 16, "like_count": 68, "views": 172,
+     "posters": [{"description": FREQ, "user_id": 2}, {"description": OP, "user_id": 40}]},
 ]}}
+EMPTY_TOP = {"users": [], "topic_list": {"topics": []}}
+state = {"top": TOP, "likes": True, "mailbags": []}
+BAG_POSTS = {"posts": [
+    {"id": 33, "username": "late_asker", "topic_id": 500, "post_number": 4, "blurb": "Second question", "created_at": iso(0)},
+    {"id": 32, "username": "trevormccue", "topic_id": 500, "post_number": 3, "blurb": "host reply", "created_at": iso(0)},
+    {"id": 31, "username": "early_asker", "topic_id": 500, "post_number": 2, "blurb": "First question for @someone", "created_at": iso(1)},
+    {"id": 30, "username": "BigBoutros", "topic_id": 500, "post_number": 1, "blurb": "opening post", "created_at": iso(1)},
+], "topics": [{"id": 500, "title": "Michigan Weekly mailbag: week of Nov 30, 2026"}]}
+
+
+def mailbag_search(query):
+    bags = [b for b in state["mailbags"] if b["open"] or "status:open" not in query]
+    posts = [{"id": b["id"] * 10, "username": "BigBoutros", "topic_id": b["id"], "post_number": b.get("post_number", 1),
+              "blurb": "x", "created_at": iso(0)} for b in bags]
+    return {"posts": posts, "topics": [{"id": b["id"], "title": b["title"]} for b in bags]}
 
 LIKES = {"posts": [
     {"id": 1, "username": "BigBoutros", "like_count": 43, "topic_id": 770, "post_number": 1, "blurb": "host post", "created_at": iso(2)},
@@ -70,9 +91,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Api-Key") != "testkey":
             return self.reply(403, {"errors": ["invalid key"]})
         if url.path == "/top.json":
-            return self.reply(200, TOP)
+            return self.reply(200, state["top"])
         if url.path == "/search.json":
-            return self.reply(200, LIKES if "order:likes" in q["q"][0] else MENTIONS if "BigBoutros" in q["q"][0] else {})
+            query = q["q"][0]
+            if "in:title" in query:
+                return self.reply(200, mailbag_search(query))
+            if query.startswith("topic:"):
+                return self.reply(200, BAG_POSTS)
+            if "order:likes" in query:
+                return self.reply(200, LIKES if state["likes"] else {})
+            return self.reply(200, MENTIONS if query.startswith("BigBoutros ") else {})
         if url.path == "/admin/users/list/active.json":
             page = int(q.get("page", ["1"])[0])
             return self.reply(200, USERS[(page - 1) * 100: page * 100])
@@ -120,6 +148,60 @@ if __name__ == "__main__":
     check("search limited to the period", any(f"after:{since}" in c["q"]["q"][0] for c in calls if c["path"] == "/search.json"))
     check("host search uses the plain name, not @name", not any(c["q"]["q"][0].startswith("@") for c in calls if c["path"] == "/search.json")
           and any(c["q"]["q"][0].startswith("BigBoutros ") for c in calls if c["path"] == "/search.json"))
+
+    check("no mailbag section when there is no mailbag thread", "### Mailbag" not in out)
+
+    state["mailbags"] = [{"id": 500, "title": "Michigan Weekly mailbag: week of Nov 30, 2026", "open": True}]
+    code, out, err = run(["digest"])
+    bag = out[out.index("### Mailbag"):out.index("### Questions for the hosts")]
+    check("mailbag section links the thread", f"]({BASE}/t/500)" in bag)
+    check("mailbag lists member replies oldest first", bag.index("early_asker") < bag.index("late_asker"))
+    check("mailbag leaves out the opening post and host replies", "opening post" not in bag and "host reply" not in bag)
+    check("mailbag quotes cannot ping anyone", "@someone" not in bag)
+    state["mailbags"] = []
+
+    code, out, err = run(["best-of"])
+    check("best-of previews by default and posts nothing", code == 0 and "DRY RUN" in out and all(c["method"] == "GET" for c in calls))
+    check("best-of credits the member who started the thread", "[Hello Friends](" in out and "by **Brandon_Justice**: 16 posts, 68 likes" in out)
+    check("best-of leaves out threads the hosts started", "Info flying in fast](" not in out.split("### Most-liked posts")[0] and "latest" not in out.split("### Most-liked posts")[0])
+    check("best-of lists liked member posts only", "**Brandon_Justice** in [Hello Friends](" in out and "25 likes" in out and "host post" not in out)
+    check("best-of pings nobody by default", "@Brandon_Justice" not in out and "@trevormccue" not in out)
+
+    code, out, err = run(["best-of", "--mention"])
+    check("best-of --mention uses real mentions for credited members only", "by @Brandon_Justice" in out and "@trevormccue" not in out)
+
+    code, out, err = run(["best-of", "--post"])
+    post = [c for c in calls if c["method"] == "POST"]
+    check("best-of --post creates one Club90 topic", code == 0 and len(post) == 1 and post[0]["body"]["category"] == 15
+          and post[0]["body"]["title"].startswith("Best of the board: week ending "))
+
+    state.update(top=EMPTY_TOP, likes=False)
+    code, out, err = run(["best-of", "--post"])
+    check("best-of posts nothing on an empty week", code == 0 and "Nothing to post" in out and all(c["method"] == "GET" for c in calls))
+    state.update(top=TOP, likes=True)
+
+    monday = NOW.date() - timedelta(days=NOW.date().weekday())
+    this_title = f"Michigan Weekly mailbag: week of {monday.strftime('%b')} {monday.day}, {monday.year}"
+    state["mailbags"] = [{"id": 500, "title": "Michigan Weekly mailbag: week of Nov 23, 2026", "open": True},
+                         {"id": 400, "title": "Michigan Weekly mailbag: week of Nov 16, 2026", "open": False},
+                         {"id": 300, "title": "My mailbag idea", "open": True},
+                         {"id": 200, "title": "Michigan Weekly mailbag: someone quoting it", "open": True, "post_number": 7}]
+    code, out, err = run(["mailbag"])
+    check("mailbag previews by default and changes nothing", code == 0 and all(c["method"] == "GET" for c in calls)
+          and "Would close: Michigan Weekly mailbag: week of Nov 23, 2026" in out and "DRY RUN" in out)
+    check("mailbag only looks at the key user's own threads", any("@BigBoutros" in c["q"]["q"][0] for c in calls))
+
+    code, out, err = run(["mailbag", "--post"])
+    writes = [(c["method"], c["path"]) for c in calls if c["method"] != "GET"]
+    check("mailbag closes only last week's open thread, then opens a new one", writes == [("PUT", "/t/500/status.json"), ("POST", "/posts.json")])
+    post = [c for c in calls if c["method"] == "POST"][0]["body"]
+    check("mailbag title carries this week's Monday", post["title"] == this_title and post["category"] == 15)
+    check("mailbag body comes from posts/mailbag.md", post["raw"] == open("posts/mailbag.md").read().strip())
+
+    state["mailbags"] = [{"id": 600, "title": this_title, "open": True}]
+    code, out, err = run(["mailbag", "--post"])
+    check("mailbag does nothing if this week's is already open", code == 0 and "already open" in out and all(c["method"] == "GET" for c in calls))
+    state["mailbags"] = []
 
     code, out, err = run(["numbers", "--weeks", "4"])
     pages = [c["q"]["page"][0] for c in calls]

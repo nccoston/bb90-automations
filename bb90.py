@@ -5,6 +5,8 @@ Commands
   digest        Board report: top threads, most-liked member posts and
                 questions aimed at the hosts. --numbers adds sign-ups.
   numbers       Sign-ups by week and active members.
+  best-of       Public weekly post crediting top member threads and posts.
+  mailbag       Open this week's mailbag thread and close last week's.
   show-thread   Create a show thread in Club90 (optional poll, optional pin).
   close-thread  Unpin and close a thread.
 
@@ -31,6 +33,8 @@ DEFAULT_URL = "https://bluebyninety.discourse.group"
 CLUB90_CATEGORY = 15
 DEFAULT_HOSTS = "BigBoutros,trevormccue"
 PERIODS = {"daily": 1, "weekly": 7, "monthly": 30}
+MAILBAG_PREFIX = "Michigan Weekly mailbag"
+MAILBAG_BODY = "Questions for this week's Michigan Weekly go in this thread."
 ZWSP = "​"
 
 
@@ -41,6 +45,7 @@ class ForumError(Exception):
 class Forum:
     def __init__(self, base, key, user):
         self.base = base.rstrip("/")
+        self.user = user
         self.headers = {
             "Api-Key": key,
             "Api-Username": user,
@@ -166,6 +171,17 @@ def build_digest(forum, period, hosts, limit):
         out.append("Nothing in this period.")
     out.extend(post_line(p, liked_titles, True) for p in member_posts[:limit])
 
+    bag = mailbag_replies(forum, host_set)
+    if bag:
+        topic_id, bag_title, replies = bag
+        out.append("")
+        out.append(f"### Mailbag: [{md_title(bag_title)}]({base}/t/{topic_id})")
+        if not replies:
+            out.append("No questions yet.")
+        for p in replies[:limit * 2]:
+            link = f"{base}/t/{topic_id}/{p['post_number']}"
+            out.append(f"- **{p['username']}**: {clean(p.get('blurb'))} [link]({link})")
+
     out.append("")
     out.append("### Questions for the hosts")
     if not questions:
@@ -173,6 +189,88 @@ def build_digest(forum, period, hosts, limit):
     out.extend(post_line(p, q_titles, False) for p in questions[:limit])
 
     title = f"Board report: {day_label(since)} to {day_label(end.date())}, {end.year}"
+    return title, "\n".join(out)
+
+
+# ---------- mailbag ----------
+
+def find_mailbags(forum, open_only):
+    """Mailbag threads started by the key's own user, newest first."""
+    query = f"{MAILBAG_PREFIX} in:title in:first @{forum.user} order:latest"
+    if open_only:
+        query += " status:open"
+    posts, titles = search(forum, query)
+    found = []
+    for p in posts:
+        title = titles.get(p["topic_id"], "")
+        if p.get("post_number") == 1 and title.startswith(MAILBAG_PREFIX) and p["topic_id"] not in [f[0] for f in found]:
+            found.append((p["topic_id"], title))
+    return found
+
+
+def mailbag_replies(forum, host_set):
+    """Member replies in the newest mailbag thread, oldest first. None if there is no thread."""
+    found = find_mailbags(forum, open_only=False)
+    if not found:
+        return None
+    topic_id, title = found[0]
+    posts, _ = search(forum, f"topic:{topic_id} order:latest")
+    replies = [p for p in posts if p.get("post_number", 1) > 1 and p["username"].lower() not in host_set]
+    replies.sort(key=lambda p: p["post_number"])
+    return topic_id, title, replies
+
+
+# ---------- best of the board ----------
+
+def build_best_of(forum, period, hosts, limit, mention):
+    days = PERIODS[period]
+    end = now_utc()
+    since = (end - timedelta(days=days)).date()
+    host_set = {h.lower() for h in hosts}
+    base = forum.base
+
+    def name(username):
+        return f"@{username}" if mention else f"**{username}**"
+
+    top = forum.get("/top.json", {"period": period})
+    usernames = {u["id"]: u["username"] for u in top.get("users") or []}
+
+    def starter(topic):
+        for poster in topic.get("posters") or []:
+            if "original poster" in (poster.get("description") or "").lower():
+                return usernames.get(poster.get("user_id"))
+        return None
+
+    threads = []
+    for t in (top.get("topic_list") or {}).get("topics") or []:
+        who = starter(t)
+        if who and who.lower() not in host_set:
+            threads.append((t, who))
+
+    liked, titles = search(forum, f"after:{since} order:likes")
+    posts = [p for p in liked if p["username"].lower() not in host_set and p.get("like_count", 0) > 0]
+
+    if not threads and not posts:
+        return None, None
+
+    out = []
+    if threads:
+        out.append("### Top member threads")
+        for t, who in threads[:limit]:
+            out.append(
+                f"- [{md_title(t['title'])}]({base}/t/{t['id']}) by {name(who)}: "
+                f"{t.get('posts_count', 0):,} posts, {t.get('like_count', 0):,} likes"
+            )
+    if posts:
+        if out:
+            out.append("")
+        out.append("### Most-liked posts")
+        for p in posts[:limit]:
+            title = md_title(titles.get(p["topic_id"], "thread"))
+            link = f"{base}/t/{p['topic_id']}/{p['post_number']}"
+            out.append(f"- {name(p['username'])} in [{title}]({link}), {p['like_count']} likes: {clean(p.get('blurb'), 160)}")
+
+    title = f"Best of the board: week ending {day_label(end.date())}, {end.year}"
     return title, "\n".join(out)
 
 
@@ -232,8 +330,10 @@ def create_topic(forum, title, raw, category=None, tags=None, pm_to=None, dry_ru
     if tags:
         payload["tags"] = tags
     if dry_run:
-        print("DRY RUN, nothing posted. Would send:")
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        where = f"as a message to {pm_to}" if pm_to else f"in category {category}"
+        extra = f", tagged {', '.join(tags)}" if tags else ""
+        print(f"DRY RUN, nothing posted. Would post {where}{extra}:\n")
+        print(f"## {title}\n\n{raw}")
         return None
     res = forum.call("POST", "/posts.json", data=payload)
     return res.get("topic_id")
@@ -291,6 +391,39 @@ def deliver(forum, args, title, body):
         print(f"## {title}\n\n{body}")
 
 
+def cmd_best_of(forum, args):
+    hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
+    title, body = build_best_of(forum, args.period, hosts, args.limit, args.mention)
+    if not title:
+        print("No member threads or liked member posts in this period. Nothing to post.")
+        return
+    topic_id = create_topic(forum, title, body, category=args.category, dry_run=not args.post)
+    if topic_id:
+        print(f"Posted: {forum.base}/t/{topic_id}")
+
+
+def cmd_mailbag(forum, args):
+    body = MAILBAG_BODY
+    if args.body_file and os.path.exists(args.body_file):
+        with open(args.body_file, encoding="utf-8") as fh:
+            body = fh.read().strip() or MAILBAG_BODY
+    monday = week_start(now_utc().date())
+    title = f"{MAILBAG_PREFIX}: week of {day_label(monday)}, {monday.year}"
+    previous = find_mailbags(forum, open_only=True)
+    if any(t == title for _, t in previous):
+        print(f"This week's mailbag is already open: {title}. Nothing to do.")
+        return
+    for topic_id, old_title in previous:
+        if args.post:
+            set_status(forum, topic_id, "closed", True)
+            print(f"Closed last mailbag: {old_title}")
+        else:
+            print(f"Would close: {old_title} ({forum.base}/t/{topic_id})")
+    topic_id = create_topic(forum, title, body, category=args.category, dry_run=not args.post)
+    if topic_id:
+        print(f"Posted: {forum.base}/t/{topic_id}")
+
+
 def cmd_show_thread(forum, args):
     body = show_thread_body(args.youtube, args.when, args.poll, args.body_file)
     tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else None
@@ -335,6 +468,21 @@ def main(argv=None):
     p = sub.add_parser("numbers", help="sign-ups by week and active members")
     add_delivery(p)
     p.set_defaults(func=cmd_numbers)
+
+    p = sub.add_parser("best-of", help="public weekly post crediting member threads and posts")
+    p.add_argument("--period", choices=PERIODS, default="weekly")
+    p.add_argument("--hosts", default=DEFAULT_HOSTS, help="usernames left out")
+    p.add_argument("--limit", type=int, default=5, help="rows per section")
+    p.add_argument("--mention", action="store_true", help="@mention the credited members (this notifies them)")
+    p.add_argument("--category", type=int, default=CLUB90_CATEGORY)
+    p.add_argument("--post", action="store_true", help="really post; without this it only previews")
+    p.set_defaults(func=cmd_best_of)
+
+    p = sub.add_parser("mailbag", help="open this week's mailbag thread, close last week's")
+    p.add_argument("--body-file", default="posts/mailbag.md", help="text file used as the post body")
+    p.add_argument("--category", type=int, default=CLUB90_CATEGORY)
+    p.add_argument("--post", action="store_true", help="really post; without this it only previews")
+    p.set_defaults(func=cmd_mailbag)
 
     p = sub.add_parser("show-thread", help="create a show thread")
     p.add_argument("--title", required=True)
